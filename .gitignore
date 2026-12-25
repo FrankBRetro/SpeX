@@ -11,3 +11,5 @@ build/
 .DS_Store
 _to_delete/
 .spasm-tmp.tgz
+*TEST.TOS
+*TEST.LOG

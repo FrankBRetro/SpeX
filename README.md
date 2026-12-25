@@ -82,6 +82,7 @@ while a protected tape loads.
 
     make                    SPASM=folder if spasm is not in ../spasm
     make test               needs python3, a C compiler and 48.ROM
+    make check          SPECTEST.TOS: the same without a second machine, for emulators; see tests/check.c
     sh tests/run.sh FOLDER  compares all snapshots in a folder
 
 It is built with [spasm and spcc](https://github.com/FrankBRetro/spasm), whose library (MIT licence) is linked in.
@@ -98,5 +99,5 @@ It is built with [spasm and spcc](https://github.com/FrankBRetro/spasm), whose l
 
 ## Tested
 
-In simulators only so far. **Not yet tried:** Hatari, a real ST, STE, TT or Falcon, MultiTOS, MagiC and SpriNT itself (only a stand-in for its calls), the sound, the joystick, DMA sound,
+In simulators, and under SpriNT in SpriNTtoMac (headless, 32 bits): window, full screen and `SPECTEST`. **Not yet tried:** Hatari, a real ST, STE, TT or Falcon, MultiTOS and MagiC, the sound, the joystick, DMA sound,
 screens with 2 and 8 planes, and the Falcon's and TT's full screen.

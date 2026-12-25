@@ -14,21 +14,28 @@ int video_kind, is_sprint; u8 in_full;
 /* black is colour 8 here, for colour 0 is the border's: that way it reaches past the 320 x 200 */
 static u16 colour(int c) { int v = c & 8 ? 7 : 5; if (video_kind == 1 || video_kind == 3) v = c & 8 ? 15 : 0x0d - 2; if (v > 7) v = v >> 1 | (v & 1) << 3; return (u16)((c & 2 ? v << 8 : 0) | (c & 4 ? v << 4 : 0) | (c & 1 ? v : 0)); }
 
+/* ST low on the Falcon, for VGA or for RGB with its frequency. The monitor counts, not the mode: that may be
+   one of SpriNTtoMac's own */
+static int falcon_low(void)
+{
+    return VgetMonitor() == 2 ? 0x192 : 0x82 | (int)(VsetMode(-1) & 0x20);
+}
 /* SpriNT: a workspace for a program that has the machine for itself (its shel_write() mode 57, 6; see sprfull.h).
    Before anything is touched, and when everything is as it was. 0: not possible, and nothing has changed. */
 int sprint_full(void)
 {
     int mode = 0;
     if (!is_sprint || (Getrez() == 2 && video_kind < 2)) return 0;
-    if (video_kind == 3) { mode = (int)VsetMode(-1); mode = mode & 0x10 ? 0x192 : 0x82 | (mode & 0x20); }
+    if (video_kind == 3) { mode = falcon_low(); }
     return shel_write(0x57, 6, 0x4000 | mode, "", "");
 }
 void sprint_back(void) { shel_write(0x57, 6, 0, "", ""); }
 
 int full_run(void)
 {
+    u8 rep;
     static u16 pal[16]; static long pal2[256]; int i, mode = 0, up = 0; u8 rez = 0, hi = 0, mid = 0, low = 0, wide = 0, fine = 0; u16 ttrez = 0; long sp, back = 0; void *old, *log = 0, *phys = 0; u8 pen[17];
-    if (Getrez() == 2) return -1;
+    if (Getrez() == 2 && video_kind < 2) return -1;
     for (i = 0; i < 17; i++) pen[i] = (u8)(i == 16 ? 0 : i & 7 ? i : 8);
     for (i = 0; i < 8; i++) hw_pal[i] = colour(i);
     video_pens(pen); border_fill(0); scr_all(); video_draw();
@@ -38,7 +45,7 @@ int full_run(void)
     {
         for (i = 0; i < 256; i++) pal2[i] = ((volatile long *)0xffff9800L)[i];
         back = VsetMode(-1); log = Logbase(); phys = Physbase();
-        mode = back & 0x10 ? 0x192 : 0x82 | (int)(back & 0x20);         /* ST low, for VGA or for RGB with its frequency */
+        mode = falcon_low();
         VsetScreen(log, vbuf, mode); Vsync();
     }
     else
@@ -58,8 +65,10 @@ int full_run(void)
     R16(0xffff8240L) = hw_pal[border];
     for (i = 0; i < 128; i++) down[i] = 0;
     joybits = 0; keys_new = 1; hw_border = 1; leave_full = 0;
-    Bconout(4, 0x14);                                   /* the joysticks report by themselves */
+    Bconout(4, 0x08);                                   /* the mouse; the joystick in port 1 reports by itself, too */
     old = (void *)Setexc(0x46, ikbd_irq);
+    rep = R8(0x484); R8(0x484) = rep & ~2;              /* no key repeat, and nothing left for GEM */
+    while (Bconstat(2)) Bconin(2);
     pace_start();
     while (!leave_full)                                 /* F10 or Undo */
     {
@@ -69,6 +78,7 @@ int full_run(void)
     }
     { long t = now(); while ((down[0x44] || down[0x61]) && now() - t < 200) if (is_sprint) nap(); }
     Setexc(0x46, old); hw_border = 0;
+    R8(0x484) = rep;
     Bconout(4, 0x08);                                   /* the mouse again */
     sound_off();
     for (i = 0; i < 16; i++) R16(0xffff8240L + 2 * i) = 0;
