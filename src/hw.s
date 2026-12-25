@@ -1,0 +1,115 @@
+; SPECS: keyboard, clock, sound chip and screen registers, and a few XBIOS calls
+; Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later: see LICENSE
+	section	text
+	xdef	_Kbdvbase,_VsetMode,_VsetScreen,_ticks,_kbd_hook,_kbd_old,_ikbd_irq,_ym_out
+_Kbdvbase:
+	movem.l	d2/a2,-(sp)
+	move.w	#34,-(sp)
+	trap	#14
+	addq.l	#2,sp
+	movem.l	(sp)+,d2/a2
+	rts
+_VsetMode:				; (mode); Falcon
+	movem.l	d2/a2,-(sp)
+	move.w	14(sp),-(sp)
+	move.w	#88,-(sp)
+	trap	#14
+	addq.l	#4,sp
+	movem.l	(sp)+,d2/a2
+	rts
+_VsetScreen:				; (logical, physical, mode); Falcon
+	movem.l	d2/a2,-(sp)
+	move.w	22(sp),-(sp)
+	move.w	#3,-(sp)
+	move.l	20(sp),-(sp)
+	move.l	20(sp),-(sp)
+	move.w	#5,-(sp)
+	trap	#14
+	lea	14(sp),sp
+	movem.l	(sp)+,d2/a2
+	rts
+_ticks:	move.l	$4ba.w,d0		; 200 a second. With Supexec, or in supervisor mode
+	rts
+_ym_out:				; (register, value), in supervisor mode
+	move.l	4(sp),d0
+	move.l	8(sp),d1
+	move.w	sr,-(sp)
+	or.w	#$700,sr
+	move.b	d0,$ffff8800.w
+	move.b	d1,$ffff8802.w
+	move.w	(sp)+,sr
+	rts
+
+; ---- in a window: a look at each key as it passes by. TOS 2 and later, MiNT, MagiC: the vector before KBDVBASE.
+	dc.b	"XBRA","SPCS"
+_kbd_old:
+	dc.l	0
+_kbd_hook:				; d0.b: the scan code, with bit 7 if released
+	movem.l	d0/a0,-(sp)
+	st	_hook_alive
+	tst.b	_kbd_on
+	beq.s	.on
+	move.w	d0,-(sp)
+	and.w	#$7f,d0
+	lea	_down,a0
+	lea	0(a0,d0.w),a0
+	move.w	(sp)+,d0
+	tst.b	d0
+	smi	(a0)
+	not.b	(a0)			; $FF: pressed
+	st	_keys_new
+.on:	movem.l	(sp)+,d0/a0
+	move.l	_kbd_old(pc),-(sp)
+	rts
+
+; ---- full screen: the keyboard's interrupt is ours, so keys and the joystick cost nothing else
+_ikbd_irq:
+	movem.l	d0/a0,-(sp)
+.next:	btst	#7,$fffffc00.w
+	beq.s	.midi
+	move.b	$fffffc02.w,d0
+	tst.b	packet
+	bne.s	.in
+	cmp.b	#$f6,d0
+	bhs.s	.head
+	move.w	d0,-(sp)
+	and.w	#$7f,d0
+	lea	_down,a0
+	lea	0(a0,d0.w),a0
+	move.w	(sp)+,d0
+	tst.b	d0
+	smi	(a0)
+	not.b	(a0)
+	st	_keys_new
+	bra.s	.midi
+.head:	move.b	d0,kind			; what follows: so many bytes
+	moveq	#0,d0
+	move.b	kind,d0
+	lea	sizes(pc),a0
+	sub.w	#$f6,d0
+	move.b	0(a0,d0.w),packet
+	bra.s	.midi
+.in:	subq.b	#1,packet
+	cmp.b	#$ff,kind		; joystick 1
+	bne.s	.midi
+	move.b	d0,_joybits
+	st	_keys_new
+.midi:	btst	#7,$fffffc04.w
+	beq.s	.done
+	move.b	$fffffc06.w,d0
+.done:	btst	#4,$fffffa01.w		; more to come?
+	beq	.next
+	move.b	#$bf,$fffffa11.w
+	movem.l	(sp)+,d0/a0
+	rte
+sizes:	dc.b	7,5,2,2,2,2,6,2,1,1
+
+	section	bss
+	xdef	_down,_kbd_on,_keys_new,_joybits,_hook_alive
+_down:	ds.b	128
+packet:	ds.b	1
+kind:	ds.b	1
+_kbd_on:	ds.b	1
+_keys_new:	ds.b	1
+_joybits:	ds.b	1
+_hook_alive:	ds.b	1

@@ -1,0 +1,13 @@
+# never in the repository: the ROMs are Amstrad's, the games are their owners'
+*.ROM
+*.rom
+*.SNA
+*.Z80
+*.TAP
+*.TZX
+*.SCR
+SPECS.INF
+build/
+.DS_Store
+_to_delete/
+.spasm-tmp.tgz
