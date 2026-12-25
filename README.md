@@ -5,6 +5,14 @@ full screen in ST low resolution (320 x 200, with the border).
 
 (C) 2026 Francis C Bullen. Free software: GNU GPL, version 2 or later, see [LICENSE](LICENSE).
 
+### SpriNT
+
+Under SpriNT, full screen gets a workspace of its own (`sprint/fullscr/fullscr.txt` describes the call), so other programs go on running
+and Control-Alternate-1 to 9 change to another workspace and back. SPECS stands still while its full screen is not shown.
+A window in a workspace that is not shown counts as one in the background: it is not drawn, and it pauses if that option is on.
+A joystick in port 1 also works in a window there, while the window is in front.
+On other systems, and if SpriNT says no, full screen takes the whole machine as before.
+
 ## Starting it
 
 Put the Spectrum's ROM beside `SPECS.PRG`, or in a folder `ROMS` there:
@@ -90,5 +98,5 @@ It is built with [spasm and spcc](https://github.com/FrankBRetro/spasm), whose l
 
 ## Tested
 
-In simulators only so far. **Not yet tried:** Hatari, a real ST, STE, TT or Falcon, MultiTOS and MagiC, the sound, the joystick, DMA sound,
+In simulators only so far. **Not yet tried:** Hatari, a real ST, STE, TT or Falcon, MultiTOS, MagiC and SpriNT itself (only a stand-in for its calls), the sound, the joystick, DMA sound,
 colour depths other than 1 and 4 planes, and the Falcon's and TT's full screen.

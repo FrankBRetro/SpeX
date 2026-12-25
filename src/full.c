@@ -4,14 +4,26 @@
 #include "specs.h"
 #include "app.h"
 #include <tos.h>
+#include <gem.h>
 
 extern u16 hw_pal[8]; extern u8 hw_border;
-int video_kind; u8 in_full;
+int video_kind, is_sprint; u8 in_full;
 #define R8(a)  (*(volatile u8 *)(a))
 #define R16(a) (*(volatile u16 *)(a))
 
 /* black is colour 8 here, for colour 0 is the border's: that way it reaches past the 320 x 200 */
 static u16 colour(int c) { int v = c & 8 ? 7 : 5; if (video_kind == 1 || video_kind == 3) v = c & 8 ? 15 : 0x0d - 2; if (v > 7) v = v >> 1 | (v & 1) << 3; return (u16)((c & 2 ? v << 8 : 0) | (c & 4 ? v << 4 : 0) | (c & 1 ? v : 0)); }
+
+/* SpriNT: a workspace for a program that has the machine for itself (its shel_write() mode 57, 6; see sprfull.h).
+   Before anything is touched, and when everything is as it was. 0: not possible, and nothing has changed. */
+int sprint_full(void)
+{
+    int mode = 0;
+    if (!is_sprint || (Getrez() == 2 && video_kind < 2)) return 0;
+    if (video_kind == 3) { mode = (int)VsetMode(-1); mode = mode & 0x10 ? 0x192 : 0x82 | (mode & 0x20); }
+    return shel_write(0x57, 6, 0x4000 | mode, "", "");
+}
+void sprint_back(void) { shel_write(0x57, 6, 0, "", ""); }
 
 int full_run(void)
 {
@@ -45,17 +57,17 @@ int full_run(void)
     for (i = 1; i < 16; i++) R16(0xffff8240L + 2 * i) = colour(i & 7 ? i : 0);
     R16(0xffff8240L) = hw_pal[border];
     for (i = 0; i < 128; i++) down[i] = 0;
-    joybits = 0; keys_new = 1; hw_border = 1;
+    joybits = 0; keys_new = 1; hw_border = 1; leave_full = 0;
     Bconout(4, 0x14);                                   /* the joysticks report by themselves */
     old = (void *)Setexc(0x46, ikbd_irq);
     pace_start();
-    while (!down[0x44] && !down[0x61])                  /* F10 or Undo */
+    while (!leave_full)                                 /* F10 or Undo */
     {
         if (down[0x43]) { if (!up) { mach_reset(); if (tape_in) { tape_rewind(); auto_load(); } } up = 1; } else up = 0;      /* F9 */
         if (run_frame()) video_draw();
-        while (opt_limit && ahead() > 0) ;
+        while (opt_limit && ahead() > 0) if (is_sprint && ahead() >= 2) nap();      /* the others may run */
     }
-    while (down[0x44] || down[0x61]) ;
+    { long t = now(); while ((down[0x44] || down[0x61]) && now() - t < 200) if (is_sprint) nap(); }
     Setexc(0x46, old); hw_border = 0;
     Bconout(4, 0x08);                                   /* the mouse again */
     sound_off();

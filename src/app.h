@@ -15,6 +15,10 @@ long now(void);                 /* 200 a second */
 int run_frame(void);            /* one frame, with its sound; 1: it is time to draw */
 long ahead(void);               /* how many ticks there are to spare */
 void pace_start(void);
+extern int is_sprint;           /* the kernel is SpriNT: full screen is in a workspace of its own, and others run meanwhile */
+extern u8 leave_full;           /* F10 or Undo was pressed, however short */
+void nap(void);                 /* 5 ms for the other programs (Fselect) */
+long Psignal(int sig, void *f); void Pterm(int code); long sprint_joy(void); int sprint_full(void); void sprint_back(void);
 void sound_frame(void); void sound_off(void); void sound_init(void);
 void border_fill(int pen);
 int full_run(void);             /* 0: back to GEM; -1: this monitor cannot do it */

@@ -13,6 +13,8 @@ extern uint32_t *prof;
 #include <sys/stat.h>
 
 /* ---- a little hardware, for SPECS ---- */
+/* EMU_SPRINT: some of SpriNT's workspaces. 1 is GEM's, 2 the one of a full screen; EMU_GAP: so many ms later the clock is 15 seconds ahead */
+int spr_ws, spr_naps, spr_shown = 1; uint64_t spr_since; static uint32_t spr_gap;
 static uint8_t hw[0x10000]; static uint64_t t_start; static int kq[16][2], nkq; static int kpos;
 static void fullshot(void) {
     const char *n = getenv("FULLSHOT"); if (!n) return; uint32_t a = (uint32_t)hw[0x8201] << 16 | (uint32_t)hw[0x8203] << 8 | hw[0x820d]; FILE *f = fopen(n, "wb"); fprintf(f, "P6 320 200 255\n");
@@ -22,7 +24,7 @@ static void fullshot(void) {
 uint32_t io_rd(uint32_t a, int z) { a &= 0xffff; if (a == 0xfc00) return kpos < nkq && cycles >= t_start + (uint64_t)kq[kpos][0] * 8000 ? 0x81 : 0; if (a == 0xfc02) { int v = kpos < nkq ? kq[kpos++][1] : 0; return (uint32_t)v; } if (a == 0xfa01) return kpos < nkq && cycles >= t_start + (uint64_t)kq[kpos][0] * 8000 ? 0 : 0x10; if (a == 0xfc04) return 0; return z == 1 ? hw[a] : z == 2 ? (uint32_t)(hw[a] << 8 | hw[a + 1]) : (uint32_t)hw[a] << 24 | (uint32_t)hw[a+1] << 16 | (uint32_t)hw[a+2] << 8 | hw[a+3]; }
 void io_wr(uint32_t a, uint32_t v, int z) { a &= 0xffff; for (int i = z - 1; i >= 0; i--) { hw[a + i] = (uint8_t)v; v >>= 8; } }
 static void tick(void) {
-    static uint64_t last; if (cycles - last < 40000) return; last = cycles; uint32_t t = (uint32_t)(cycles / 40000); mem[0x4ba] = t >> 24; mem[0x4bb] = t >> 16; mem[0x4bc] = t >> 8; mem[0x4bd] = t;
+    static uint64_t last; if (cycles - last < 40000) return; if (spr_ws == 2 && !spr_gap && getenv("EMU_GAP") && cycles - spr_since > strtoull(getenv("EMU_GAP"), 0, 0) * 8000) { spr_gap = 3000; puts("SpriNT: stood still for 15 seconds"); } last = cycles; uint32_t t = (uint32_t)(cycles / 40000) + spr_gap; mem[0x4ba] = t >> 24; mem[0x4bb] = t >> 16; mem[0x4bc] = t >> 8; mem[0x4bd] = t;
     if (rd(0x46 * 4, 4) && kpos < nkq) { if (!t_start) t_start = cycles; if (cycles >= t_start + (uint64_t)kq[kpos][0] * 8000) { if (kq[kpos][1] == 0x44) fullshot(); exception(0x46); } }
 }
 uint32_t brk_, basepage; static int depth; static FILE *fh[40]; static bool running; static int retcode; static FILE *redir; static bool mint, lfn; static DIR *ld; static uint32_t envp;
@@ -119,6 +121,9 @@ static void gemdos(void) {
     case 0x4f: r = (uint32_t)snext(); break;
     case 0x56: { char t[1200]; strcpy(t, host(gstr(stk(4, 4)))); r = rename(t, host(gstr(stk(8, 4)))) ? (uint32_t)-33 : 0; break; }
     case 0x57: r = 0; break;
+    case 0x11d: if (!spr_ws) { r = (uint32_t)-32; break; } spr_naps++; cycles += stk(2, 2) * 8000ull; r = 0; break;     /* Fselect */
+    case 0x1f7: if (!spr_ws) { r = (uint32_t)-32; break; } if (spr_shown != 1 || spr_ws != 1) puts("joystick read while not shown"); r = getenv("EMU_JOY") && cycles > 60000000 ? (uint32_t)atoi(getenv("EMU_JOY")) : 0; break;
+    case 0x112: r = spr_ws ? 0 : (uint32_t)-32; if (spr_ws) printf("Psignal %d\n", (int)stk(2, 2)); break;
     /* long names, with EMU_LONG; without it even a multitasking system has only Fsfirst here. Drive D: has 8.3 names */
     case 0x124: r = !lfn ? (uint32_t)-32 : stk(6, 2) != 3 ? (uint32_t)-32 : (gstr(stk(2, 4))[0] & 0xdf) == 'D' ? 12 : 255; break;
     case 0x128: r = (uint32_t)-32; if (lfn) { if (ld) closedir(ld); ld = opendir(host(gstr(stk(2, 4)))); r = ld ? 0x123456 : (uint32_t)-34; } break;
@@ -142,7 +147,7 @@ int main(int argc, char **argv) {
     for (; i < argc && argv[i][0] == '-'; i += 2) { if (!strcmp(argv[i], "-max") && i + 1 < argc) maxsteps = strtoull(argv[i+1], NULL, 0) * 1000000; else if (!strcmp(argv[i], "-gem") && i + 1 < argc) script = argv[i+1]; else break; }
     if (i >= argc) { fputs("usage: emu68 [-max millions] [-gem script] program [arguments]\n", stderr); return 1; }
     memsize = 0x400000; { const char *mb = getenv("EMU_KB"); if (mb) memsize = (uint32_t)atoi(mb) * 1024; } mem = calloc(1, memsize); brk_ = 0x10000; ssp_ = 0x8000; dta = 0x780; { const char *c = getenv("EMU_CPU"); if (c) { cpu_model = atoi(c) % 100; has_fpu = cpu_model == 40 || strstr(c, "fpu"); } }      /* EMU_CPU=68030, 68030fpu or 68040; the cookies say so */
-    wr(0x5a0, 0x600, 4); wr(0x600, 0x5f435055, 4); wr(0x604, (uint32_t)cpu_model, 4); wr(0x608, 0x5f465055, 4); wr(0x60c, !has_fpu ? 0 : cpu_model == 40 ? 0x80000 : 0x60000, 4); wr(0x610, 0, 4); mem[0x4f2] = 0; gem_init(script); { const char *k = getenv("FULLKEYS"); while (k && *k && nkq < 16) { char *e; kq[nkq][0] = (int)strtol(k, &e, 0); kq[nkq++][1] = (int)strtol(e + 1, &e, 0); k = *e ? e + 1 : e; } } mint = getenv("EMU_MINT") != NULL; lfn = getenv("EMU_LONG") != NULL;
+    wr(0x5a0, 0x600, 4); wr(0x600, 0x5f435055, 4); wr(0x604, (uint32_t)cpu_model, 4); wr(0x608, 0x5f465055, 4); wr(0x60c, !has_fpu ? 0 : cpu_model == 40 ? 0x80000 : 0x60000, 4); wr(0x610, 0, 4); if (getenv("EMU_SPRINT")) { spr_ws = 1; wr(0x610, 0x53707254, 4); wr(0x614, 0x100, 4); wr(0x618, 0, 4); } mem[0x4f2] = 0; gem_init(script); { const char *k = getenv("FULLKEYS"); while (k && *k && nkq < 16) { char *e; kq[nkq][0] = (int)strtol(k, &e, 0); kq[nkq++][1] = (int)strtol(e + 1, &e, 0); k = *e ? e + 1 : e; } } mint = getenv("EMU_MINT") != NULL; lfn = getenv("EMU_LONG") != NULL;
     const char *prog = argv[i++]; char cmd[200] = ""; for (; i < argc; i++) { if (strlen(cmd) + strlen(argv[i]) > 124) break; if (*cmd) strcat(cmd, " "); strcat(cmd, argv[i]); }
     if (getenv("EMU_PROF")) prof = calloc(0x200000, 4);
     int32_t rc = pexec(0, prog, cmd, 0); fflush(stdout); gem_done(); if (rc < 0) { fprintf(stderr, "can't run %s: error %d\n", prog, rc); return 97; } if (prof) { FILE *f = fopen(getenv("EMU_PROF"), "w"); for (uint32_t k = 0; k < 0x200000; k++) if (prof[k]) fprintf(f, "%x %u\n", k * 2, prof[k]); fclose(f); }

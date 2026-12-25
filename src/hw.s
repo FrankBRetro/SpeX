@@ -1,6 +1,8 @@
 ; SPECS: keyboard, clock, sound chip and screen registers, and a few XBIOS calls
 ; Copyright (C) 2026 Francis C Bullen. GPL-2.0-or-later: see LICENSE
 	section	text
+	xdef	_sprint_joy
+	xdef	_nap,_Psignal,_Pterm
 	xdef	_Kbdvbase,_VsetMode,_VsetScreen,_ticks,_kbd_hook,_kbd_old,_ikbd_irq,_ym_out
 _Kbdvbase:
 	movem.l	d2/a2,-(sp)
@@ -26,6 +28,35 @@ _VsetScreen:				; (logical, physical, mode); Falcon
 	move.w	#5,-(sp)
 	trap	#14
 	lea	14(sp),sp
+	movem.l	(sp)+,d2/a2
+	rts
+_sprint_joy:				; the joysticks, for a program in a window: SpriNT's own GEMDOS call. Bits 0-7: port 1
+	movem.l	d2/a2,-(sp)
+	move.w	#$1f7,-(sp)
+	trap	#1
+	addq.l	#2,sp
+	movem.l	(sp)+,d2/a2
+	rts
+_nap:	movem.l	d2/a2,-(sp)		; Fselect(5, 0, 0, 0): MiNT and SpriNT
+	clr.l	-(sp)
+	clr.l	-(sp)
+	clr.l	-(sp)
+	move.w	#5,-(sp)
+	move.w	#$11d,-(sp)
+	trap	#1
+	lea	16(sp),sp
+	movem.l	(sp)+,d2/a2
+	rts
+_Pterm:	move.w	6(sp),-(sp)
+	move.w	#$4c,-(sp)
+	trap	#1
+_Psignal:				; (signal, function): MiNT and SpriNT
+	movem.l	d2/a2,-(sp)
+	move.l	16(sp),-(sp)
+	move.w	18(sp),-(sp)
+	move.w	#$112,-(sp)
+	trap	#1
+	addq.l	#8,sp
 	movem.l	(sp)+,d2/a2
 	rts
 _ticks:	move.l	$4ba.w,d0		; 200 a second. With Supexec, or in supervisor mode
@@ -66,11 +97,16 @@ _kbd_hook:				; d0.b: the scan code, with bit 7 if released
 _ikbd_irq:
 	movem.l	d0/a0,-(sp)
 .next:	btst	#7,$fffffc00.w
-	beq.s	.midi
+	beq	.midi
 	move.b	$fffffc02.w,d0
 	tst.b	packet
-	bne.s	.in
-	cmp.b	#$f6,d0
+	bne	.in
+	cmp.b	#$44,d0			; F10 and Undo are remembered
+	beq.s	.leave
+	cmp.b	#$61,d0
+	bne.s	.stay
+.leave:	st	_leave_full
+.stay:	cmp.b	#$f6,d0
 	bhs.s	.head
 	move.w	d0,-(sp)
 	and.w	#$7f,d0
@@ -81,17 +117,17 @@ _ikbd_irq:
 	smi	(a0)
 	not.b	(a0)
 	st	_keys_new
-	bra.s	.midi
+	bra	.midi
 .head:	move.b	d0,kind			; what follows: so many bytes
 	moveq	#0,d0
 	move.b	kind,d0
 	lea	sizes(pc),a0
 	sub.w	#$f6,d0
 	move.b	0(a0,d0.w),packet
-	bra.s	.midi
+	bra	.midi
 .in:	subq.b	#1,packet
 	cmp.b	#$ff,kind		; joystick 1
-	bne.s	.midi
+	bne	.midi
 	move.b	d0,_joybits
 	st	_keys_new
 .midi:	btst	#7,$fffffc04.w
@@ -105,11 +141,13 @@ _ikbd_irq:
 sizes:	dc.b	7,5,2,2,2,2,6,2,1,1
 
 	section	bss
+	xdef	_leave_full
 	xdef	_down,_kbd_on,_keys_new,_joybits,_hook_alive
 _down:	ds.b	128
 packet:	ds.b	1
 kind:	ds.b	1
 _kbd_on:	ds.b	1
+_leave_full:	ds.b	1
 _keys_new:	ds.b	1
 _joybits:	ds.b	1
 _hook_alive:	ds.b	1

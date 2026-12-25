@@ -45,7 +45,9 @@ static long dma_stop(void) { *(volatile u8 *)0xffff8901L = 0; return 0; }
 /* this frame's movements of the beeper as samples, two to three frames ahead of what is heard */
 static long dma_frame(void)
 {
-    long at = dma_at() - ring, gap = wpos - at; int i, k = 0, n = beepn >> 1; long t, step = (frame_len << 6) / RATE;
+    long at, gap; int i, k = 0, n = beepn >> 1; long t, step = (frame_len << 6) / RATE;
+    if (!(*(volatile u8 *)0xffff8901L & 1)) { dma_start(); wpos = RATE * 3; }   /* off: another program or workspace had it */
+    at = dma_at() - ring; gap = wpos - at;
     if (gap < 0) gap += RATE * RING;
     if (gap < RATE / 2 || gap > RATE * 6) wpos = (at + RATE * 2) % (RATE * RING);
     for (i = 0, t = 0; i < RATE; i++, t += step)

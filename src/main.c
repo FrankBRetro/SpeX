@@ -11,6 +11,7 @@
 #define VERSION "1.0"
 u8 opt_limit = 1, opt_pause = 1, opt_sound = 1, opt_joy, opt_steady; int speed = 0;
 static u8 opt_colours, want_full;
+static int hidden;                      /* SpriNT: another workspace is shown */
 static int vdi, win, planes, npens, menu_on, on_top = 1, quit, app, idle;
 static short scr_w, scr_h, cellh; static GRECT desk;
 static int scroll_x, scroll_y;
@@ -44,6 +45,11 @@ int run_frame(void)
     if (keys_new) { keys_new = 0; keys_update(); }
     mach_frame(); sound_frame();
     next += 4; sec_n++; t = now();
+    if (t - next > 100)                                 /* it stood still, behind another workspace perhaps: the clock starts anew */
+    {
+        pace_start(); if (in_full) { int i; for (i = 0; i < 128; i++) down[i] = 0; joybits = 0; keys_new = 1; }     /* keys let go meanwhile */
+        return 1;
+    }
     if (t - sec_t >= 200) { speed = (int)(sec_n * 400 / (t - sec_t)); sec_t = t; sec_n = 0; }
     share(t - next);
     if (t - next > 40 || !opt_limit) next = t;          /* too slow: do not try to catch up for ever */
@@ -99,7 +105,10 @@ static void hook(int on)
         v = Kbdvbase();
         if (!vec && v) { long os = *(long *)0; (void)os; vec = v - 1; kbd_old = 0; }
     }
-    if (vec) { if (on) { kbd_old = *vec; *vec = kbd_hook; } else if (*vec == (void *)kbd_hook) *vec = kbd_old; }
+    if (!vec) return;
+    if (on) { kbd_old = *vec; *vec = kbd_hook; return; }
+    for (v = vec; *v != (void *)kbd_hook; v = (void **)*v - 1) if (((long *)*v)[-3] != 0x58425241L) return;     /* XBRA: a later one is before us */
+    *v = kbd_old;
 }
 static long hook_on(void)
 {
@@ -107,6 +116,7 @@ static long hook_on(void)
     hook(1); return 1;
 }
 static long hook_off(void) { hook(0); return 0; }
+static void killed(long sig) { (void)sig; Supexec(hook_off); Pterm(1); }        /* SIGTERM: without the hook, or the next key is fatal */
 
 /* ---- the machine ---- */
 extern u16 cpu_type; extern u16 op_getccr[];
@@ -117,6 +127,7 @@ static long cookies(void)
     if (p) for (; p[0]; p += 2)
     {
         if (p[0] == 0x5f435055L) cpu_type = (u16)p[1];  /* _CPU */
+        if (p[0] == 0x53707254L) is_sprint = 1;         /* SprT */
         if (p[0] == 0x5f56444fL) v = (int)(p[1] >> 16); /* _VDO */
         if (p[0] == 0x5f534e44L) has_dma = (int)(p[1] >> 1 & 1);        /* _SND */
     }
@@ -316,7 +327,7 @@ static void marks(void)
 }
 static void name(void)
 {
-    static char t[80]; const char *s = opt_pause && !on_top ? " (paused)" : tape_playing ? " (tape)" : "";
+    static char t[80]; const char *s = opt_pause && (!on_top || hidden) ? " (paused)" : tape_playing ? " (tape)" : "";
     if (speed && !*s && frame_cut && frame_cut < frame_t) sprintf(t, " SPECS %s: %d%%, Z80 %d%% ", model128 ? "128K" : "48K", speed, (int)(frame_cut * 100 / frame_t));
     else if (speed && !*s) sprintf(t, " SPECS %s: %d%% ", model128 ? "128K" : "48K", speed); else sprintf(t, " SPECS %s%s ", model128 ? "128K" : "48K", s);
     if (win && strcmp(t, title)) { strcpy(title, t); wind_str(win, WF_NAME, title); }
@@ -375,8 +386,12 @@ static int choose_rom(void)
 static void model(int is128) { sound_off(); if (!mach_model(is128)) { say(file_error(is128 ? 4 : 5)); mach_model(!is128); } if (tape_in) { tape_rewind(); auto_load(); } marks(); name(); }
 static void full(void)
 {
-    palette(0); kbd_on = 0; wind_update(BEG_UPDATE); graf_mouse(M_OFF, 0);
-    use_full_buffer(); if (full_run() < 0) { graf_mouse(M_ON, 0); wind_update(END_UPDATE); say("Full screen is in ST low:|it needs a colour monitor."); } else { graf_mouse(M_ON, 0); wind_update(END_UPDATE); }
+    int own, r;
+    sound_off(); palette(0); kbd_on = 0; own = sprint_full();       /* with a workspace of its own nothing is locked: the others go on */
+    if (!own) { wind_update(BEG_UPDATE); graf_mouse(M_OFF, 0); }
+    use_full_buffer(); r = full_run();
+    if (own) sprint_back(); else { graf_mouse(M_ON, 0); wind_update(END_UPDATE); }
+    if (r < 0) say("Full screen is in ST low:|it needs a colour monitor.");
     if (opt_colours && on_top) palette(1);
     use_window_buffer(); while (Cconis()) Crawcin();
     kbd_on = (u8)on_top; pace_start(); { GRECT r; inside(&r); show(); blit(&r); } marks(); name();
@@ -420,9 +435,18 @@ static void sliders(void)
 static void top(int on)
 {
     if (on == on_top) return;
-    on_top = on; kbd_on = (u8)on; memset(down, 0, 128); memset(held, 0, 128); keys_new = 1; if (opt_colours) palette(on);
+    on_top = on; on = on && !hidden; kbd_on = (u8)on; joybits = 0; memset(down, 0, 128); memset(held, 0, 128); keys_new = 1; if (opt_colours) palette(on);
     if (!on) sound_off(); else pace_start();
     speed = 0; name();
+}
+/* SpriNT: is the workspace with the window the one that is shown? If not, it is like a window in the background. */
+static void look(void)
+{
+    short n, own, shown_, first; int h, t = on_top;
+    if (!is_sprint || !appl_getinfo(0x5753, &n, &own, &shown_, &first)) return;
+    h = own != shown_; if (h == hidden) return;
+    hidden = h; on_top = !(t && !h); top(t); on_top = t; name();
+    if (!h) { GRECT r; inside(&r); show(); blit(&r); }
 }
 static void message(short *m)
 {
@@ -466,16 +490,25 @@ static void loop(void)
     pace_start();
     while (!quit)
     {
-        int run = on_top || !opt_pause;
-        if (run) { ms = opt_limit ? ahead() * 5 : 0; if (ms < 0) ms = 0; } else ms = 1000;
-        e = evnt_multi(MU_KEYBD | MU_MESAG | (run ? MU_TIMER : 0), 0, 0, 0, 0, 0, 0, 0, m, ms, &x, &y, &b, &k, &key, &n);
+        int run = (on_top && !hidden) || !opt_pause;
+        if (run) { ms = opt_limit ? ahead() * 5 : 0; if (ms < 0) ms = 0; } else ms = 300;
+        e = evnt_multi(MU_KEYBD | MU_MESAG | (run || hidden ? MU_TIMER : 0), 0, 0, 0, 0, 0, 0, 0, m, ms, &x, &y, &b, &k, &key, &n);
         if (e & MU_MESAG) { message(m); continue; }
         if (e & MU_KEYBD) { if (shortcut(key, k)) { memset(down, 0, 128); keys_new = 1; continue; } if ((key >> 8 & 255) == 0x44) { command(M_FULL); continue; } }
-        if (!run) continue;
+        if (!run) { if (hidden) look(); continue; }
         if (!hook_alive) hold_keys(e & MU_KEYBD ? key >> 8 & 255 : 0, k);
         if (opt_limit && ahead() > 0) continue;         /* a key or a message came early */
-        if (run_frame()) show();
+        if (is_sprint && on_top && !hidden)             /* the joystick in a window: up 1, down 2, left 4, right 8, fire 80, as in full screen */
+        {
+            long j = sprint_joy(); u8 b = j < 0 ? 0 : (u8)j;
+            if (b != joybits)
+            {
+                joybits = b; keys_new = 1;
+            }
+        }
+        if (run_frame() && !hidden) show();
         if (++drawn >= 50) { drawn = 0; name(); }
+        if (is_sprint && drawn % 12 == 0) look();
     }
 }
 int main(int argc, char **argv)
@@ -508,7 +541,7 @@ int main(int argc, char **argv)
     if (r.x < desk.x) { r.x = desk.x; } if (r.w > desk.w) r.w = desk.w; if (r.h > desk.h) { r.h = desk.h; } r.y = (short)(desk.y + (desk.h - r.h) / 2);
     win = wind_create(NAME | CLOSER | MOVER | SIZER | FULLER | UPARROW | DNARROW | VSLIDE, &r); if (win < 0) { win = 0; say("There is no window left."); goto out; }
     name(); wind_open(win, &r); scroll_y = 4; sliders();
-    Supexec(hook_on); kbd_on = 1; marks(); busy(0);
+    Psignal(15, killed); Supexec(hook_on); kbd_on = 1; marks(); busy(0);
     if (argc > 1) open_file(argv[1]);
     loop();
     save_inf(); Supexec(hook_off); sound_off();

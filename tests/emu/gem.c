@@ -33,6 +33,7 @@ enum { F_AES, F_SMALL, F_FIXED, F_BIG };        /* F_FIXED: the VDI's own 8 x 16
 static int cwid(int f, int c) { if (f == F_SMALL) return 6; if (f == F_FIXED) return 8; if (prop) return strchr("il.,:;'!| ", c) && c ? 4 : c == 'm' || c == 'W' || c == 'M' || c == 'w' ? 10 : 7; return fw; }
 static int chei(int f) { return f == F_SMALL ? 6 : f == F_FIXED ? 16 : fh; }
 static int twid(int f, const char *s, int n) { int w = 0; while (n-- > 0) w += cwid(f, (unsigned char)*s++); return w; }
+extern uint64_t spr_since; extern int spr_ws, spr_naps, spr_shown;
 static int locks, multi_;                        /* wind_update calls that are open; EMU_MULTI: a multitasking AES */
 typedef struct { int x, y, w, h; } Rc;
 static uint8_t scr[H][W]; static FILE *sc; static int mono;
@@ -173,6 +174,7 @@ static bool common(void) {
     char *a;
     if (cmd("shot", &a)) { shot(a); held = false; return true; }
     if (cmd("wait", &a)) { static uint64_t lim; if (!lim) lim = cycles + (uint64_t)atoi(a) * 160000; if (cycles < lim) return false; lim = 0;     /* so many 50ths of a second */ held = false; return true; }
+    if (cmd("workspace", &a)) { spr_shown = atoi(a); held = false; return true; }
     if (cmd("print", &a)) { puts(a); held = false; return true; }
     if (cmd("expect", &a)) { for (int i = ntxt - 1; i >= 0; i--) if (strstr(txt[i].s, a)) { held = false; return true; } stop("text is not on the screen"); }
     for (int want = 0; want < 2; want++) if (cmd(want ? "ink" : "noink", &a)) {      /* ink DX DY TEXT: is something drawn there, in characters from the text? */
@@ -282,11 +284,11 @@ static int multi(void) {
 int depth_apps(void) { return app; }
 
 static void aes(void) {
-    int op = (int)rd(cb, 2), w = gi(0); uint32_t t = rd(ai, 4); int r = 1, x, y; Rc q = { gi(1), gi(2), gi(3), gi(4) };
+    int op = (int)rd(cb, 2), w = gi(0); if (spr_ws == 2 && op != 121) { printf("AES call %d in full screen\n", op); } uint32_t t = rd(ai, 4); int r = 1, x, y; Rc q = { gi(1), gi(2), gi(3), gi(4) };
     switch (op) {
     case 10: { app++; menu[app] = newdesk[app] = 0; uint32_t g = rd(R[1] + 4, 4); wr(g, 0x0340, 2); wr(g + 2, multi_ ? 0xffff : 1, 2); if (fw != 8 || fh != 16) wr(g, 0x0400, 2); wr(g + 4, (uint32_t)app, 2); r = app; break; }
     case 19: for (int i = 1; i < 24; i++) if (win[i].used && win[i].app == app) { printf("WARNING: window %d left open\n", i); if (win[i].open) { rez(i); win[i].open = false; redraw(win[i].cur); } win[i].used = false; } if (app > 1) { app--; redraw((Rc){ 0, 0, W, H }); if (menu[app]) odraw(menu[app], of(menu[app], 0, HD), 8, 0, 0); } else app = 0; break;
-    case 12: { uint32_t p = t; if (w >= 90) { rx_write(w, p); break; } if (nmq < 200) { for (int i = 0; i < 8; i++) mq[nmq].m[i] = (short)g16(p + 2u * (unsigned)i); nmq++; } break; } case 13: r = getenv("EMU_REXX") && !strcmp(gstr(t), "REXXD   ") ? 90 : -1; break; case 130: if (!w && rd(rd(R[1] + 4, 4), 2) >= 0x400) { so(1, fh == 8 ? 6 : fh == 16 ? 13 : 16); so(2, prop ? 2 : 1); so(3, prop); so(4, 0); r = 1; break; } so(1, 0); so(2, 0); so(3, 0); so(4, 0); r = 1; break;
+    case 12: { uint32_t p = t; if (w >= 90) { rx_write(w, p); break; } if (nmq < 200) { for (int i = 0; i < 8; i++) mq[nmq].m[i] = (short)g16(p + 2u * (unsigned)i); nmq++; } break; } case 13: r = getenv("EMU_REXX") && !strcmp(gstr(t), "REXXD   ") ? 90 : -1; break; case 130: if (spr_ws && w == 0x5753) { so(1, 3); so(2, 1); so(3, spr_shown); so(4, 2); r = 1; break; } if (!w && rd(rd(R[1] + 4, 4), 2) >= 0x400) { so(1, fh == 8 ? 6 : fh == 16 ? 13 : 16); so(2, prop ? 2 : 1); so(3, prop); so(4, 0); r = 1; break; } so(1, 0); so(2, 0); so(3, 0); so(4, 0); r = 1; break;
     case 24: r = 1; break; case 25: multi(); return; case 21: if (!gi(2)) { endpath(); so(1, mx); so(2, my); so(3, 0); so(4, 0); r = 1; break; } for (;;) { if (common()) continue; if (mouse()) { so(1, mx); so(2, my); so(3, 1); so(4, 0); r = 1; break; } stop("a click is expected"); } break;
     case 30: menu[app] = w ? t : 0; clip = (Rc){ 0, 0, W, H }; box((Rc){ 0, 0, W, BAR }, 0, 0, 1); box((Rc){ 0, BAR - 1, W, 1 }, 1, 8, 1); if (w) odraw(t, of(t, 0, HD), 8, 0, 0); break;
     case 31: os(t, w, ST, gi(1) ? of(t, w, ST) | 4 : of(t, w, ST) & ~4); break; case 32: w &= 0x7fff; os(t, w, ST, gi(1) ? of(t, w, ST) & ~8 : of(t, w, ST) | 8); break; case 33: os(t, w, ST, gi(1) ? of(t, w, ST) & ~1 : of(t, w, ST) | 1); offs(t, w, &x, &y); box((Rc){ x, y, of(t, w, OW), of(t, w, OH) - 1 }, 0, 0, 1); show(t, w); break;
@@ -312,7 +314,8 @@ static void aes(void) {
     case 105: { int f = gi(1); uint32_t p = (uint32_t)(uint16_t)gi(2) << 16 | (uint16_t)gi(3); q = (Rc){ gi(2), gi(3), gi(4), gi(5) }; switch (f) { case 2: snprintf(win[w].name, 128, "%.127s", gstr(p)); if (win[w].open) wframe(w); break; case 3: snprintf(win[w].info, 128, "%.127s", gstr(p)); if (win[w].open) wframe(w); break; case 5: movew(w, q); break; case 8: win[w].hs = gi(2); if (win[w].open) wframe(w); break; case 9: win[w].vs = gi(2); if (win[w].open) wframe(w); break; case 15: win[w].hz = gi(2); if (win[w].open) wframe(w); break; case 16: win[w].vz = gi(2); if (win[w].open) wframe(w); break; case 10: topw(w); break; case 14: newdesk[app] = p; break; case 25: rez(w); z[nz_++] = w; redraw((Rc){ 0, BAR, W, H - BAR }); break; case 26: win[w].icon = true; movew(w, q); break; case 27: win[w].icon = false; movew(w, q); break; case 24: win[w].bev = gi(2) & 1; break; default: r = 0; } break; }
     case 106: r = wfind(w, gi(1)); break; case 107: locks += w & 1 ? 1 : -1; break; case 108: { Rc v = calc(w, gi(1), (Rc){ gi(2), gi(3), gi(4), gi(5) }); so(1, v.x); so(2, v.y); so(3, v.w); so(4, v.h); break; }
     case 114: { int s[4] = { fw, fh, fw, fh }; for (int i = 0; i < 4; i++) { int v = of(t, w, OX + i * 2) & 0xffff; os(t, w, OX + i * 2, (v & 255) * s[i] + (int8_t)(v >> 8)); } break; }
-    case 121: { int n = (int)rd(ga(1), 1); printf("SHEL_WRITE %d %d %d %s %.*s\n", w, gi(1), gi(2), gstr(t), n, gstr(ga(1) + 1)); break; } case 124: { FILE *f = NULL; (void)f; r = 0; break; } case 125: wr(t, 0, 4); break;
+    case 121: if (spr_ws && w == 0x57 && gi(1) == 6) { if (locks) stop("full screen with the screen locked"); if (gi(2) & 0x4000) { spr_ws = 2; spr_since = cycles; spr_naps = 0; r = 2; } else { printf("SpriNT: back, %d naps\n", spr_naps); spr_ws = 1; r = 1; } printf("SpriNT: workspace %d, mode %x\n", spr_ws, gi(2)); break; }
+    { int n = (int)rd(ga(1), 1); printf("SHEL_WRITE %d %d %d %s %.*s\n", w, gi(1), gi(2), gstr(t), n, gstr(ga(1) + 1)); break; } case 124: { FILE *f = NULL; (void)f; r = 0; break; } case 125: wr(t, 0, 4); break;
     default: fflush(stdout); fprintf(stderr, "AES call %d is not simulated\n", op); exit(96);
     }
     so(0, r);
