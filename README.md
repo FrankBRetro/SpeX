@@ -99,4 +99,4 @@ It is built with [spasm and spcc](https://github.com/FrankBRetro/spasm), whose l
 ## Tested
 
 In simulators only so far. **Not yet tried:** Hatari, a real ST, STE, TT or Falcon, MultiTOS, MagiC and SpriNT itself (only a stand-in for its calls), the sound, the joystick, DMA sound,
-colour depths other than 1 and 4 planes, and the Falcon's and TT's full screen.
+screens with 2 and 8 planes, and the Falcon's and TT's full screen.
