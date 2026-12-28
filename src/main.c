@@ -276,7 +276,7 @@ static void show(void)
 }
 
 /* ---- the menu, made by hand: no resource file ---- */
-enum { M_ABOUT, M_OPEN, M_SAVE, M_ROM, M_QUIT, M_48, M_128, M_RESET, M_REWIND, M_PLAY, M_EJECT, M_FULL, M_LIMIT, M_STEADY, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_KEMP, M_SINC, M_CURS, M_COUNT };
+enum { M_ABOUT, M_OPEN, M_SAVE, M_ROM, M_QUIT, M_48, M_128, M_RESET, M_SLEEP, M_REWIND, M_PLAY, M_EJECT, M_FULL, M_LIMIT, M_STEADY, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, M_KEMP, M_SINC, M_CURS, M_COUNT };
 static OBJECT menu[60]; static short item_ob[M_COUNT]; static int mobs;
 static int mob(int parent, int type, long spec, int x, int y, int w, int h)
 {
@@ -293,12 +293,12 @@ static int mob(int parent, int type, long spec, int x, int y, int w, int h)
 static void make_menu(void)
 {
     static const char *const titles[] = { " Desk ", " File ", " Machine ", " Options " };
-    static const char *const items[4][13] = {
+    static const char *const items[4][14] = {
         { "  About SPECS...     ", "---------------------", "  1", "  2", "  3", "  4", "  5", "  6", 0 },
         { "  Open...            ^O ", "  Save as...         ^S ", "------------------------", "  Sinclair ROM...       ", "------------------------", "  Quit               ^Q ", 0 },
-        { "  Spectrum 48K          ", "  Spectrum 128K         ", "------------------------", "  Reset              ^R ", "------------------------", "  Rewind the tape       ", "  Start the tape        ", "  Eject the tape        ", 0 },
+        { "  Spectrum 48K          ", "  Spectrum 128K         ", "------------------------", "  Reset              ^R ", "  Sleep              F9 ", "------------------------", "  Rewind the tape       ", "  Start the tape        ", "  Eject the tape        ", 0 },
         { "  Full screen        ^F ", "------------------------", "  Not above 100%        ", "  Steady 50 Hz          ", "  Pause in background   ", "  Sound                 ", "  Spectrum's colours    ", "  Exact flags           ", "------------------------", "  Kempston joystick     ", "  Sinclair joystick     ", "  Cursor joystick       ", 0 } };
-    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_OPEN, M_SAVE, -1, M_ROM, -1, M_QUIT }, { M_48, M_128, -1, M_RESET, -1, M_REWIND, M_PLAY, M_EJECT }, { M_FULL, -1, M_LIMIT, M_STEADY, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_KEMP, M_SINC, M_CURS } };
+    static const signed char ids[4][12] = { { M_ABOUT, -1, -1, -1, -1, -1, -1, -1 }, { M_OPEN, M_SAVE, -1, M_ROM, -1, M_QUIT }, { M_48, M_128, -1, M_RESET, M_SLEEP, -1, M_REWIND, M_PLAY, M_EJECT }, { M_FULL, -1, M_LIMIT, M_STEADY, M_PAUSE, M_SOUND, M_COLOUR, M_EXACT, -1, M_KEMP, M_SINC, M_CURS } };
     short cw, ch, bw, bh; int bar, act, scr, t, i, x, k, box, n, tx[4];
     graf_handle(&cw, &ch, &bw, &bh); cellh = ch;
     mob(-1, G_IBOX, 0, 0, 0, scr_w, scr_h);
@@ -322,15 +322,16 @@ static void make_menu(void)
 }
 static void check(int id, int on) { menu_icheck(menu, item_ob[id], on); }
 static void allow(int id, int on) { menu_ienable(menu, item_ob[id], on); }
+static u8 asleep, behind;               /* after F9 it stands still until F9, full screen or a reset; after F10 it runs on while other windows are in front */
 static void marks(void)
 {
-    check(M_48, !model128); check(M_128, model128); check(M_LIMIT, opt_limit); check(M_STEADY, opt_steady); check(M_PAUSE, opt_pause); check(M_SOUND, opt_sound); check(M_COLOUR, opt_colours); check(M_EXACT, opt_true);
+    check(M_48, !model128); check(M_128, model128); check(M_SLEEP, asleep); check(M_LIMIT, opt_limit); check(M_STEADY, opt_steady); check(M_PAUSE, opt_pause); check(M_SOUND, opt_sound); check(M_COLOUR, opt_colours); check(M_EXACT, opt_true);
     check(M_KEMP, opt_joy == 0); check(M_SINC, opt_joy == 1); check(M_CURS, opt_joy == 2);
     allow(M_48, have_48); allow(M_128, have_128); allow(M_REWIND, tape_in); allow(M_PLAY, tape_in); allow(M_EJECT, tape_in); allow(M_COLOUR, planes == 4); allow(M_STEADY, opt_limit);
 }
 static void name(void)
 {
-    static char t[80]; const char *s = opt_pause && (!on_top || hidden) ? " (paused)" : tape_playing ? " (tape)" : "";
+    static char t[80]; const char *s = asleep ? " (asleep: F9 wakes it)" : opt_pause && !behind && (!on_top || hidden) ? " (paused)" : tape_playing ? " (tape)" : "";
     if (speed && !*s && frame_cut && frame_cut < frame_t) sprintf(t, " SPECS %s: %d%%, Z80 %d%% ", model128 ? "128K" : "48K", speed, (int)(frame_cut * 100 / frame_t));
     else if (speed && !*s) sprintf(t, " SPECS %s: %d%% ", model128 ? "128K" : "48K", speed); else sprintf(t, " SPECS %s%s ", model128 ? "128K" : "48K", s);
     if (win && strcmp(t, title)) { strcpy(title, t); wind_str(win, WF_NAME, title); }
@@ -373,7 +374,7 @@ static int pick(const char *what, char *out)            /* the file selector; fp
 }
 static void open_file(const char *path)
 {
-    int e; busy(1); sound_off(); e = file_open(path); busy(0);
+    int e; busy(1); sound_off(); asleep = 0; e = file_open(path); busy(0);
     if (e) say(file_error(e));
     marks(); name(); pace_start();
 }
@@ -408,7 +409,8 @@ static void full(void)
     if (!own && is_sprint && planes > 8 && video_kind != 3) r = -1;
     else
     {
-        use_full_buffer(); r = full_run();
+        asleep = behind = 0; use_full_buffer(); r = full_run();
+        if (!r) { asleep = leave_full == LEFT_ASLEEP; behind = leave_full == LEFT_BEHIND; if (leave_full == LEFT_END) quit = 1; }
     }
     if (own) sprint_back(); else { graf_mouse(M_ON, 0); wind_update(END_UPDATE); }
     if (r < 0) say("Full screen is in ST low:|it needs a colour monitor.");
@@ -419,6 +421,7 @@ static void full(void)
 static void command(int id)
 {
     static char f[300]; int e;
+    if (id >= M_48 && id < M_FULL && id != M_SLEEP) asleep = 0;
     switch (id)
     {
     case M_ABOUT: sound_off(); say("SPECS " VERSION ", a ZX Spectrum|(C) 2026 Francis C Bullen|Free software: GPL 2 or later|The ROMs are (C) Amstrad|and not part of it"); break;
@@ -438,7 +441,8 @@ static void command(int id)
     case M_FULL: full(); break;
     case M_LIMIT: opt_limit ^= 1; break;
     case M_STEADY: opt_steady ^= 1; frame_cut = 0; break;
-    case M_PAUSE: opt_pause ^= 1; break;
+    case M_PAUSE: opt_pause ^= 1; behind = 0; break;
+    case M_SLEEP: sound_off(); asleep ^= 1; break;
     case M_SOUND: sound_off(); opt_sound ^= 1; break;
     case M_COLOUR: opt_colours ^= 1; palette(opt_colours); choose_pens(); border_now = 255; scr_all(); break;
     case M_EXACT: opt_true ^= 1; break;
@@ -478,8 +482,8 @@ static void message(short *m)
         for (i = 0; i < M_COUNT; i++) if (item_ob[i] == m[4]) { menu_tnormal(menu, m[3], 1); command(i); return; }
         menu_tnormal(menu, m[3], 1); break;
     case WM_REDRAW: r.x = m[4]; r.y = m[5]; r.w = m[6]; r.h = m[7]; blit(&r); break;
-    case WM_TOPPED: wind_set(win, WF_TOP, win, 0, 0, 0); top(1); break;
-    case WM_NEWTOP: case WM_ONTOP: top(1); break;
+    case WM_TOPPED: wind_set(win, WF_TOP, win, 0, 0, 0); if (!on_top) behind = 0; top(1); break;
+    case WM_NEWTOP: case WM_ONTOP: if (!on_top) behind = 0; top(1); break;
     case WM_UNTOPPED: case WM_BOTTOMED: if (m[0] == WM_BOTTOMED) wind_set(win, WF_BOTTOM, 0, 0, 0, 0); top(0); break;
     case WM_CLOSED: quit = 1; break;
     case WM_MOVED: case WM_SIZED:
@@ -510,11 +514,11 @@ static void loop(void)
     pace_start();
     while (!quit)
     {
-        int run = (on_top && !hidden) || !opt_pause;
+        int run = !asleep && ((on_top && !hidden) || !opt_pause || behind);
         if (run) { ms = opt_limit ? ahead() * 5 : 0; if (ms < 0) ms = 0; } else ms = 300;
         e = evnt_multi(MU_KEYBD | MU_MESAG | (run || hidden ? MU_TIMER : 0), 0, 0, 0, 0, 0, 0, 0, m, ms, &x, &y, &b, &k, &key, &n);
         if (e & MU_MESAG) { message(m); continue; }
-        if (e & MU_KEYBD) { if (shortcut(key, k)) { memset(down, 0, 128); keys_new = 1; continue; } if ((key >> 8 & 255) == 0x44) { command(M_FULL); continue; } }
+        if (e & MU_KEYBD) { if (shortcut(key, k)) { memset(down, 0, 128); keys_new = 1; continue; } if ((key >> 8 & 255) == 0x44) { command(M_FULL); continue; } if ((key >> 8 & 255) == 0x43) { command(M_SLEEP); continue; } }
         if (!run) { if (hidden) look(); continue; }
         if (!hook_alive) hold_keys(e & MU_KEYBD ? key >> 8 & 255 : 0, k);
         if (opt_limit && ahead() > 0) continue;         /* a key or a message came early */

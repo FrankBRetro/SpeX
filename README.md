@@ -46,8 +46,11 @@ A tape with a loader of its own takes as long as on a Spectrum, or longer on a s
 | left Shift | Caps Shift |
 | right Shift, Alternate, Control | Symbol Shift (Control has the menu's shortcuts in the window) |
 | arrows, Backspace, Esc | with Caps Shift: 5 6 7 8, 0, 1 |
-| **F10** | full screen, and back. Undo also goes back |
-| **F9** | full screen: reset, and load the tape again |
+| **F10** | full screen. In full screen: back to the window, and it runs on, even while another window is in front |
+| **F9** | sleep: back to the window, and everything stands still. F9 or full screen wakes it |
+| Undo | back to the window as it was: *Pause in background* decides |
+| Control-Alternate-Esc | in full screen: ends SPECS |
+| **F8** | in full screen: reset, and load the tape again |
 
 In full screen a joystick in port 1 is a Kempston, Sinclair or cursor joystick.
 
