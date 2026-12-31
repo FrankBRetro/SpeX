@@ -9,7 +9,7 @@ full screen in ST low resolution (320 x 200, with the border).
 
 Under SpriNT, full screen gets a workspace of its own (`sprint/fullscr/fullscr.txt` describes the call), so other programs go on running
 and Control-Alternate-1 to 9 change to another workspace and back. SPECS stands still while its full screen is not shown.
-A window in a workspace that is not shown counts as one in the background: it is not drawn, and it pauses if that option is on.
+A window in a workspace that is not shown counts as one in the background: it is not drawn, and it pauses if that option is on. It is off until it is chosen.
 A joystick in port 1 also works in a window there, while the window is in front.
 On other systems, and if SpriNT says no, full screen takes the whole machine as before.
 
