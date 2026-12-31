@@ -3,7 +3,7 @@
 ; Registers: see jit.c. d0 d1 a0 a1 are free everywhere.
 	section	text
 	xdef	_run_z80,_t_wtrap,_t_wtrap16,_t_rdhi,_t_link,_t_relink,_t_vmiss,_t_disp,_t_exitpc,_t_halt,_t_trap
-	xdef	_t_ret,_t_miss,_t_setsp,_t_pushchk,_t_phaf,_t_ppaf,_t_exhn,_t_djself,_t_in,_t_out,_t_cop,_t_ldir,_t_lddr
+	xdef	_t_ret,_t_miss,_t_setsp,_t_pushchk,_t_phaf,_t_afw,_t_ppaf,_t_exhn,_t_djself,_t_in,_t_out,_t_cop,_t_ldir,_t_lddr
 	xdef	_t_addhl,_t_adchl,_t_sbchl,_t_szp,_t_bit,_t_inc,_t_dec,_flush_cache
 
 save	macro
@@ -345,6 +345,15 @@ _t_phaf:
 	or.b	_zhn,d0
 	move.b	d2,-(a4)
 	move.b	d0,-(a4)
+	rts
+_t_afw:					; d1 = AF, for t_pushchk
+	moveq	#15,d0
+	and.w	d6,d0
+	lea	ccr2z(pc),a0
+	move.b	d2,-(sp)
+	move.w	(sp)+,d1
+	move.b	0(a0,d0.w),d1
+	or.b	_zhn,d1
 	rts
 _t_ppaf:
 	moveq	#0,d0

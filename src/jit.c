@@ -670,7 +670,7 @@ static void one(void)
     if (x == 0) switch (z)
     {
     case 0:
-        if (y == 1) { W(0x4842); W(0x4846); if (opt_exact) JSR(t_exhn); cz = 0; }
+        if (y == 1) { W(0x4842); W(0x4846); JSR(t_exhn); cz = 0; }          /* H, N and the two bits without a meaning, too: games copy pictures with PUSH AF */
         else if (y == 2)
         {
             if (opb[1] == 0xfe && !ivol[cur]) { JSR(t_djself); cz = 0; break; }
@@ -783,6 +783,7 @@ static void one(void)
         patch8(b); cvm = cv; break;
     case 5:
         if (q) { push_const(ipc[cur] + ilen[cur], target(cur), acc, !volw(1) && !ix); if (volw(1)) leave_vol(1, acc); else leave(target(cur), acc); }
+        else if (p == 3 && opt_stack) { JSR(t_afw); JSR(t_pushchk); words(); }         /* into the screen, perhaps: it has to be drawn */
         else if (p == 3) JSR(t_phaf);
         else push(pair(p));
         break;

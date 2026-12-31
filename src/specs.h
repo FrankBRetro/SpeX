@@ -53,7 +53,7 @@ extern u8 codehit;
 void run_z80(void);
 void t_wtrap(void); void t_wtrap16(void); void t_rdhi(void); void t_link(void); void t_relink(void); void t_vmiss(void);
 void t_disp(void); void t_disp48(void); void t_ret48(void); void t_outfe(void); void t_exitpc(void); void t_halt(void); void t_trap(void); void t_ret(void); void t_miss(void);
-void t_setsp(void); void t_pushchk(void); void t_phaf(void); void t_ppaf(void); void t_exhn(void); void t_djself(void);
+void t_setsp(void); void t_pushchk(void); void t_phaf(void); void t_afw(void); void t_ppaf(void); void t_exhn(void); void t_djself(void);
 void t_in(void); void t_out(void); void t_cop(void); void t_ldir(void); void t_lddr(void); void t_addhl(void); void t_adchl(void); void t_sbchl(void);
 void t_szp(void); void t_bit(void); void t_inc(void); void t_dec(void);
 extern void (*alufull[8])(void);

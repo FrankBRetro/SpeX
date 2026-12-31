@@ -39,7 +39,7 @@ static uint8_t inq[1 << 20]; static uint32_t iw, ir; static double inp[1 << 20],
 int zin(int p) {
     if (useq) { if (ir == iw) { printf("the reference reads a port more often\n"); return 255; } return inq[ir++ & 0xfffff]; }
     if (!(p & 1)) { int v = 0; for (int i = 0; i < 8; i++) if (!(p >> (8 + i) & 1)) v |= mem[s_keys + i]; return ~v & 0xbf; }
-    if (m128_ && (p & 0xc002) == 0xc000) return ay_[aysel]; if (!(p & 0x20)) return 0; return 255;
+    if (m128_ && (p & 0xc002) == 0xc000) return ay_[aysel]; if (!(p & 0x20)) return mem[S("_joy")]; return 255;
 }
 static void pages(void) { zmem[1] = mine[5]; zmem[2] = mine[2]; if (m128_) { zmem[0] = mine[last7 & 16 ? 9 : 8]; zmem[3] = mine[last7 & 7]; } else { zmem[0] = mine[8]; zmem[3] = mine[0]; } zrom[0] = 1; }
 void zout(int p, int v) { if (m128_) { if (!(p & 1)) ; if (!(p & 0x8002)) { if (!(last7 & 32)) { last7 = v; pages(); } } else if ((p & 0xc002) == 0xc000) aysel = v & 15; else if ((p & 0xc002) == 0x8000) ay_[aysel] = v; } }
