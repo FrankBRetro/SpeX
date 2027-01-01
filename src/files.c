@@ -25,7 +25,9 @@ const char *file_error(int n)
 static void setw(int i, u32 v) { zr[i] = (zr[i] & 0xffff0000L) | v; }
 static void setw_(int i, u32 v) { zr[i] = (zr[i] & 0xffff) | v << 16; }
 static int model(int m) { if (!mach_model(m)) return m ? 4 : 5; mach_reset(); return 0; }
-static void ready(void) { jit_forget(); scr_all(); rT = 0; zexit = 0; }
+/* Saved while it waited in a HALT, with PC still on that: it is in there already. A frame begins with the interrupt,
+   and many routines come back without EI: in front of the HALT it would wait for ever */
+static void ready(void) { jit_forget(); scr_all(); rT = 0; zexit = iff1 && zpeek(zpc) == 0x76 ? X_HALT : 0; }
 static void bank(int b, const u8 *p) { if (page_mem[b]) memcpy(page_mem[b], p, 16384); }
 static void af(int a, int f) { setf(f); rA = (u8)a; }
 /* the other AF: through the first one */
